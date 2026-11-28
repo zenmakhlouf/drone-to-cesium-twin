@@ -7,7 +7,9 @@ const viewer = new Cesium.Viewer('app', {
   terrain: Cesium.Terrain.fromWorldTerrain(),
 });
 
-const tileset = await Cesium.Cesium3DTileset.fromUrl('/tiles/model/tileset.json');
+// ?raw loads the tileset exactly as the tiler wrote it (standing up like a wall), for comparison
+const url = location.search.includes('raw') ? '/tiles/model/tileset.raw.json' : '/tiles/model/tileset.json';
+const tileset = await Cesium.Cesium3DTileset.fromUrl(url);
 viewer.scene.primitives.add(tileset);
 await viewer.zoomTo(tileset);
 
