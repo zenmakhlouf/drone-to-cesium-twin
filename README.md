@@ -1,28 +1,80 @@
-# drone-to-cesium-twin
+# Drone survey to CesiumJS
 
-An open drone survey (OpenDroneMap's Aukerman dataset, 77 photos, CC0) processed into 3D Tiles and loaded in a TypeScript CesiumJS app.
+A TypeScript viewer and reproducible 3D Tiles benchmark built from [OpenDroneMap’s Aukerman survey](https://github.com/OpenDroneMap/odm_data_aukerman) of 77 CC0 photos.
 
-## Session 1 results (28 Nov 2026)
-- **Orientation:** the tiles hold Z-up glTF, but Cesium treats glTF content as Y-up, so the model stood up like a wall. The root box gave it away: its up half-axis (151 m) was larger than its north-south one (21 m). Fix: the root transform's axis columns changed from East, North, Up to East, Down, North. Tile files untouched.
-- **Height:** the model sits about 0.3 m below Cesium World Terrain (4 paired click samples, -0.1 to -0.5 m). No ground control, so this is consistency with the terrain, not accuracy.
-- **Rendering:** estimated about 4.5 GB of decoded textures per detail level (1,115 textures on the finest level; the coarsest level still carries full-resolution images) against Cesium's default 512 MB tileset budget. Cesium warns that it is rendering at a larger screen-space error. Geometry is small: 94k to 274k triangles per level.
-- **Validation (3d-tiles-validator 0.6.1):** 23 errors, all one type (glTF accessor byteOffset not 4-byte aligned, 2,988 instances in 23 of 48 tiles), 0 warnings, 25 infos. tileset.json itself: no errors.
+**Desktop pick · Preset B** reduced the site from **435.09 to 83.49 MiB (−80.81%)**. Both Mac runs cleared the 60 FPS overview target with 16 tiles visible. The original timed out twice before the flight started, so there is no measured FPS speedup. The phone results leave the mobile choice open.
 
-## Run it
+[Rebuild the experiment](BENCHMARK.md) · [All 17 attempts](reports/benchmark.csv) · [Validation by tile](reports/validation-B.csv)
 
-The tile files are not in the repo (about 435 MB), only the two tileset.json files. To rebuild them:
+## What survived compression?
 
-1. Get the photos: `git clone --depth 1 https://github.com/OpenDroneMap/odm_data_aukerman aukerman`
-2. Process them with OpenDroneMap, with 3D Tiles output on. I ran it on a rented Linux box from the `opendronemap/odm` image:
-   `python3 /code/run.py --project-path /datasets aukerman --3d-tiles`
-3. Copy the `LOD-0`, `LOD-1` and `LOD-2` folders from the output's 3D Tiles model folder into `public/tiles/model/`. Keep this repo's `tileset.json` (it carries the orientation fix); `tileset.raw.json` is the tiler's original.
-4. Put a free Cesium ion token in `.env.local`: `VITE_CESIUM_TOKEN=...` (needed for World Terrain).
-5. `npm install`, then `npm run dev`.
+| Corrected original · 3D Tiles 1.0 | Preset B · 3D Tiles 1.1 |
+| --- | --- |
+| ![Original parking lot and striped access aisle](reports/detail/parking-original.png) | ![Preset B parking lot and striped access aisle](reports/detail/parking-B.png) |
+| ![Original tree canopy and surrounding ground](reports/detail/trees-original.png) | ![Preset B tree canopy and surrounding ground](reports/detail/trees-B.png) |
 
-In the app: T hides or shows the model, G hides or shows the ground, and a click prints the height under the mouse in the console. Add `?raw` to the URL to see the tileset before the fix.
+The parking stripes and hatched area remain legible in B. Fine ground texture looks blockier. The distorted vehicle shapes and some gaps under trees are already visible in the source reconstruction.
+
+Each row isolates one full-detail tile at the same camera pose in both versions. These views show local detail. They cannot establish how quickly the whole scene streams or whether seams appear between neighboring tiles. [Capture settings](BENCHMARK.md#matched-detail-views)
+
+## Why the scene was expensive
+
+Geometry ranged from 94k to 274k triangles per level. The finest level had 1,115 textures. Even the coarsest level included an 8192 × 8192 image. Estimated RGBA storage with mipmaps across each **entire level** was 4.61, 4.58 and 4.40 GB from fine to coarse. The original viewer warned that Cesium increased screen-space error to manage memory. Cesium selects a subset of tiles each frame. The estimates alone cannot tell us how many fit in the cache.
+
+| Build | Payload format | Maximum texture edge in px, fine / middle / coarse | Site size |
+| --- | --- | ---: | ---: |
+| Corrected original | 1.0 · B3DM | Source | 435.09 MiB |
+| Upgrade alone | 1.1 · GLB | Source | 434.82 MiB |
+| A | 1.1 · GLB | 4096 / 2048 / 1024 | 120.38 MiB |
+| **B** | **1.1 · GLB** | **2048 / 1024 / 512** | **83.49 MiB** |
+| C | 1.1 · GLB | 1024 / 512 / 256 | 53.62 MiB |
+
+Each size includes the active manifest and its 48 referenced files. The format upgrade alone saved 280,564 bytes. Most savings came from the processing that followed.
+
+1. **Preserve placement.** The original stood on end because the Z-up content was interpreted as Y-up. The root box’s up half-axis measured 151 m against just 21 m north–south. Changing the root basis from East, North, Up to East, Down, North corrected the orientation without editing tile binaries. Four paired clicks placed the model about 0.3 m below Cesium World Terrain (range 0.1–0.5 m). Without ground control, that comparison gives no surveyed accuracy estimate.
+2. **Upgrade delivery.** Remove 16 null child lists on a working copy. 3D Tiles Tools 0.5.4 changes the manifest to 1.1, replaces B3DM references with direct GLB paths and omits the empty root content. The compression driver later omits 48 null child transforms. The root transform, bounding volumes, hierarchy and geometric errors stay intact.
+3. **Reduce texture cost.** Start each preset independently from the upgraded GLBs. Resize by detail level and encode KTX2 ETC1S at quality 128 with glTF Transform 4.5.1 and KTX-Software 4.4.2. JPEG and PNG typically expand to raw pixels for rendering. On supported devices KTX2 can transcode to a block-compressed GPU format and remain compressed in memory.
+4. **Compress geometry.** Use Meshopt high with 14-bit positions for streamed buffer decoding. A larger coordinate span at the same bit depth gives coarser position steps. This experiment did not time Draco or isolate geometry savings.
+
+## Browser measurements
+
+The dashboard ran at 1280 × 720 without terrain or imagery, with a 512 MiB tileset cache and 512 MiB overflow. Each completed attempt measured a 3-second overview and a 20-second flight. Pass 2 reversed the order on the Mac. Peak memory is Cesium’s tileset estimate. Total GPU and process memory can be higher.
+
+| Mac · Chromium, localhost | Overview FPS, runs 1 / 2 | Flight FPS, runs 1 / 2 | Peak MiB | Flight ready, runs 1 / 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Original | Both timed out at 90 s | — | — | — |
+| A | 119.96 / 120.27 | 112.65 / 111.95 | 617.02 | 76.86% / 77.27% |
+| **B** | **120.29 / 120.03** | **117.00 / 116.72** | **469.06** | **89.10% / 88.94%** |
+| C | 119.66 / 118.20 | 117.96 / 113.50 | 230.65 | 90.67% / 88.57% |
+
+All six completed Mac flights reached seven visible finest-level tiles in the close segment. B kept more field detail than C and stayed below the base cache budget. A offered little visible improvement for its extra memory cost.
+
+**iPhone 12 Pro Max · Safari over a hotspot.** A completed 1/3 attempts, B 2/3 and C 3/3. Two attempts timed out and one stopped when the tab was hidden. Across the six completed flights, tiles were ready for only about 33–35% of flight time. Only two flights showed any finest-level tile during seconds 8–12, both on C and both peaking at one tile. Cache and network conditions varied. A device recommendation needs a repeatable test with comparable visible detail.
+
+## Validation
+
+The [original report](reports/validator-raw.json) recorded 23 top-level errors, 0 warnings and 25 informational entries. The errors contained 2,988 instances of misaligned glTF accessor offsets across 23 tiles. That error was absent in the processed B output. The experiment did not isolate which processing step cleared it.
+
+```sh
+npx 3d-tiles-validator@0.6.1 --tilesetFile public/tiles/bench/B/tileset.json --reportFile reports/validate-B.json
+```
+
+**B returned 0 errors and 48 top-level warnings**, one per GLB. The validator reported no support for `KHR_texture_basisu` or `EXT_meshopt_compression` in each file. Its nested findings included 3,134 MIME warnings for `image/ktx2`, 3,134 unrecognized-format warnings and 3,134 possible unused-image notices.
+
+A separate check found KTX2 signatures and BasisU texture references for all 3,134 embedded images. Every file using BasisU without a fallback declared it required. The warnings are consistent with limited validator support. These checks leave full extension conformance unverified. The validator result applies only to B among the compressed presets.
+
+## Run locally
+
+Use Node 24 and npm. The repository contains the two original manifests. Recreate the binary tiles locally.
+
+1. Clone the photos with `git clone --depth 1 https://github.com/OpenDroneMap/odm_data_aukerman aukerman`.
+2. With the dataset at `/datasets/aukerman` in the `opendronemap/odm` image, run `python3 /code/run.py --project-path /datasets aukerman --3d-tiles`.
+3. Copy the output model’s `LOD-0`, `LOD-1` and `LOD-2` directories into `public/tiles/model/`. Keep the corrected `tileset.json` and the tiler’s original `tileset.raw.json`. Check that the generated tiles match the manifest paths and bounds before using these manifests.
+4. Run `npm ci`. For the World Terrain viewer, put `VITE_CESIUM_TOKEN=...` in `.env.local` and run `npm run dev`.
+5. Follow the [upgrade and compression recipe](BENCHMARK.md), then run `npm run benchmark`. The local benchmark needs no ion token.
+
+In the terrain viewer, **T** toggles the model, **G** toggles the globe and a click logs height to the console. Use `?raw` to inspect the original orientation or `?variant=B&view=detail` to inspect the compressed copy after building it.
 
 ## Licence
 
-Code: MIT (see LICENSE). Data: the Aukerman dataset is CC0, from OpenDroneMap.
-
-Next: 3D Tiles 1.1, compressed and resized textures, then the validator again.
+[MIT](LICENSE) for the code. OpenDroneMap provides the Aukerman dataset under CC0.

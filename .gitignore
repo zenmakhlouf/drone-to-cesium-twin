@@ -23,3 +23,10 @@ dist-ssr
 *.sln
 *.sw?
 public/tiles/**/LOD-*/
+# Reproducible tile inputs, generated variants and resume state
+/public/tiles/model/tileset.clean.json
+/public/tiles/tiles11/
+/public/tiles/bench/
+/.tile-work/
+# Keep the verbose validator output local. Commit only the per-tile summary.
+/reports/validate-B.json
