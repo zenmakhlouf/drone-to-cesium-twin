@@ -2,9 +2,32 @@
 
 A TypeScript viewer and reproducible 3D Tiles benchmark built from [OpenDroneMap’s Aukerman survey](https://github.com/OpenDroneMap/odm_data_aukerman) of 77 CC0 photos.
 
-**Desktop pick · Preset B** reduced the site from **435.09 to 83.49 MiB (−80.81%)**. Both Mac runs cleared the 60 FPS overview target with 16 tiles visible. The original timed out twice before the flight started, so there is no measured FPS speedup. The phone results leave the mobile choice open.
+**Desktop pick · Preset B** reduced the site from **435.09 to 83.49 MiB (−80.81%)**. Both Mac flight runs cleared the 60 FPS overview target with 16 tiles visible. In that flight benchmark, the original timed out twice before the flight started, so there is no measured FPS speedup. The phone results leave the mobile choice open.
 
-[Rebuild the experiment](BENCHMARK.md) · [All 17 attempts](reports/benchmark.csv) · [Validation by tile](reports/validation-B.csv)
+[Rebuild the experiment](BENCHMARK.md) · [17 flight attempts](reports/benchmark.csv) · [Validation by tile](reports/validation-B.csv)
+
+## Session 3 · Cold overview
+
+**Preset B showed the whole site in all three cold loads.** The original passed the same loading check three times, yet every screenshot was missing large parts of the site.
+
+| Original · 20.362 s · 5 visible tiles | Preset B · 0.732 s · 16 visible tiles |
+| --- | --- |
+| ![Only fragments of the field and southern road appear in the original overview](reports/cold/1-original.png) | ![Preset B shows the tree line, field and southern road from the same camera](reports/cold/2-B.png) |
+
+The first trial of each version is shown above. Click a time below to inspect the corresponding frame.
+
+| Version | Three trials (seconds) | Median (range), seconds | Final adjusted SSE | Whole site visible |
+| --- | --- | --- | --- | --- |
+| Original | [20.362](reports/cold/1-original.png), [18.899](reports/cold/4-original.png), [11.078](reports/cold/5-original.png) | 18.899 (11.078–20.362) | 133.15–135.81 | 0/3 |
+| B | [0.732](reports/cold/2-B.png), [0.801](reports/cold/3-B.png), [0.631](reports/cold/6-B.png) | 0.732 (0.631–0.801) | 16 | 3/3 |
+
+The timer ran from the tileset request through five consecutive frames with visible tiles and `tilesLoaded` true. No trial hit the 90-second timeout. We checked coverage afterward using the northern tree line, field and southern road. **The times measure settling.** The missing geometry rules out an equal-quality speedup claim.
+
+Both versions started with a screen space error (SSE) target of 16. The original peaked at 1,332–1,467 MiB of tileset memory, exceeding Cesium’s 1,024 MiB budget. Cesium relaxed the detail target and the view settled with only 3–5 tiles. B peaked at 49.77 MiB and kept all 16 overview tiles. These figures cover the fixed overview only.
+
+Each trial used a fresh Chromium process on an Apple M3 with HTTP caching disabled, unthrottled localhost delivery and a fixed 1280 × 720 canvas. The earlier flight benchmark below used a separate procedure. Its two original timeouts remain unexplained.
+
+[Six cold loads (CSV)](reports/cold/comparison.csv) · [Reproduce the cold overview](BENCHMARK.md#cold-overview) · [Runner](scripts/cold.cjs)
 
 ## What survived compression?
 
@@ -36,7 +59,7 @@ Each size includes the active manifest and its 48 referenced files. The format u
 3. **Reduce texture cost.** Start each preset independently from the upgraded GLBs. Resize by detail level and encode KTX2 ETC1S at quality 128 with glTF Transform 4.5.1 and KTX-Software 4.4.2. JPEG and PNG typically expand to raw pixels for rendering. On supported devices KTX2 can transcode to a block-compressed GPU format and remain compressed in memory.
 4. **Compress geometry.** Use Meshopt high with 14-bit positions for streamed buffer decoding. A larger coordinate span at the same bit depth gives coarser position steps. This experiment did not time Draco or isolate geometry savings.
 
-## Browser measurements
+## Flight benchmark
 
 The dashboard ran at 1280 × 720 without terrain or imagery, with a 512 MiB tileset cache and 512 MiB overflow. Each completed attempt measured a 3-second overview and a 20-second flight. Pass 2 reversed the order on the Mac. Peak memory is Cesium’s tileset estimate. Total GPU and process memory can be higher.
 

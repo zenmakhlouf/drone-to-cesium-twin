@@ -1,0 +1,7 @@
+trial,status,loadMs,elapsedMs,manifestMs,responses,zeroBytes,unique,transferMiB,peakMiB,peakSSE,lastSSE,visible,pending,processing,bestStreak
+1-original,complete,20361.90000000596,20361.9,42.8,100,1,17,285.1,1466.65,138.53,133.15,5,0,0,5
+2-B,complete,732,732,38.4,17,0,17,15.12,49.77,16,16,16,0,0,5
+3-B,complete,800.8999999761581,801,43.6,17,0,17,15.12,49.77,16,16,16,0,0,5
+4-original,complete,18898.5,18898.5,39.9,78,4,17,239.21,1331.54,138.53,135.81,3,0,0,5
+5-original,complete,11078.40000000596,11078.4,37.5,60,0,17,166.98,1331.54,138.53,135.81,3,0,0,5
+6-B,complete,631.3000000119209,631.3,40.6,17,0,17,15.12,49.77,16,16,16,0,0,5

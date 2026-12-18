@@ -143,6 +143,14 @@ function makeViewer() {
 }
 
 export async function compare() {
+  const cold = new URLSearchParams(location.search).get('cold')
+  if (cold !== null) {
+    if (cold !== 'original' && cold !== 'B') {
+      document.body.textContent = 'Choose cold=original or cold=B'
+      return
+    }
+    return coldOverview(cold)
+  }
   document.title = 'Aukerman · Tile benchmark'
   document.body.classList.add('comparison')
   document.body.insertAdjacentHTML('afterbegin', `
@@ -268,6 +276,85 @@ export async function compare() {
     } finally {
       document.removeEventListener('visibilitychange', onHide)
       save.disabled = start.disabled = false
+    }
+  }
+}
+
+// The runner supplies a fresh browser and disables its HTTP cache per trial.
+async function coldOverview(name: 'original' | 'B') {
+  document.body.classList.add('comparison')
+  document.body.insertAdjacentHTML('afterbegin', `<header>
+    <button id="start">Load ${name} overview</button>
+    <button id="save" disabled>Export JSON</button>
+    <span id="status">Use a fresh browser with cache disabled for each run.</span>
+  </header>`)
+  const start = document.querySelector<HTMLButtonElement>('#start')!
+  const save = document.querySelector<HTMLButtonElement>('#save')!
+  const status = document.querySelector<HTMLElement>('#status')!
+  const viewer = makeViewer()
+  start.onclick = async () => {
+    start.disabled = true
+    status.textContent = 'Loading…'
+    const { width, height } = viewer.canvas
+    const samples: object[] = []
+    const run = { name, width, height, options, samples, started: new Date().toISOString(),
+      userAgent: navigator.userAgent, timeoutMs: 90000, outcome: 'error', error: '',
+      manifestMs: null as number | null, loadMs: null as number | null, elapsedMs: 0 }
+    let visible = 0, settled = 0, pending = 0, processing = 0
+    let failure = ''
+    let timer = 0
+    const controller = new AbortController()
+    const stop = (reason: string) => controller.abort(Error(reason))
+    const onHide = () => { if (document.hidden) stop('Tab hidden') }
+    document.addEventListener('visibilitychange', onHide)
+    const started = performance.now()
+    const elapsed = () => performance.now() - started
+    async function load() {
+      const tiles = await Cesium.Cesium3DTileset.fromUrl(tileUrl(name), options)
+      if (controller.signal.aborted) { tiles.destroy(); return }
+      run.manifestMs = elapsed()
+      tiles.tileFailed.addEventListener((e: {url: string, message: string}) => {
+        failure = e.url + ' ' + e.message
+      })
+      tiles.tileVisible.addEventListener(() => visible++)
+      tiles.loadProgress.addEventListener((requests: number, work: number) => {
+        pending = requests
+        processing = work
+      })
+      viewer.scene.primitives.add(tiles)
+      setPose(viewer, tiles, 0)
+      const runtime = tiles as Cesium.Cesium3DTileset & { memoryAdjustedScreenSpaceError?: number }
+      while (settled < 5) {
+        await nextFrame()
+        controller.signal.throwIfAborted()
+        visible = 0
+        viewer.render()
+        const ms = elapsed()
+        settled = visible && tiles.tilesLoaded ? settled + 1 : 0
+        samples.push({ ms, visible, settled, loaded: tiles.tilesLoaded, pending, processing,
+          MiB: tiles.totalMemoryUsageInBytes / MiB, adjustedSSE: runtime.memoryAdjustedScreenSpaceError ?? null })
+        if (failure) throw Error(failure)
+        if (ms >= run.timeoutMs) { stop('Timeout'); return }
+        if (settled === 5) run.loadMs = ms
+      }
+      run.outcome = 'complete'
+    }
+    try {
+      const interrupted = new Promise<never>((_, reject) => {
+        controller.signal.onabort = () => reject(controller.signal.reason)
+        timer = window.setTimeout(() => stop('Timeout'), run.timeoutMs)
+      })
+      await Promise.race([interrupted, load()])
+    } catch (e) {
+      run.error = String(e)
+      if (controller.signal.reason?.message === 'Timeout') run.outcome = 'timeout'
+    } finally {
+      run.elapsedMs = elapsed()
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onHide)
+      status.textContent = run.loadMs === null ? run.error : `Overview settled in ${run.loadMs.toFixed(1)} ms`
+      save.onclick = () => exportRun(run)
+      save.disabled = false
     }
   }
 }

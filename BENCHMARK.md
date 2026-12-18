@@ -58,3 +58,31 @@ Check the **overview** and **detail** links after the timing runs. They open the
 The [README comparison](README.md#what-survived-compression) uses two full-detail leaves, `LOD-0/Mesh-XL-YL-XL-YR` for the parking lot and `LOD-0/Mesh-XR-YR-XR-YL` for the trees. To repeat the comparison without loading the original overview, serve a temporary one-tile manifest for each view. Use the source root transform and refinement mode with the leaf’s bounding box and content URI. Point at the unchanged corrected-original B3DM or B GLB, using the corresponding asset version. Set the temporary leaf’s geometric error to zero.
 
 Use CesiumJS 1.147.0 with Chromium and SwiftShader, a 960 × 600 viewport, no globe, terrain or skybox, and the clock fixed at 2026-06-21 17:00 UTC. Look at the tile bounding sphere center with heading 0°, pitch −76° and range 78 m. Wait for five consecutive visible frames with `tilesLoaded` true. Compare camera position, direction and up between captures. Keep these stills separate from the dashboard timings.
+
+## Cold overview
+
+After rebuilding the corrected original and B, run the production build and preview server from the repository root.
+
+```sh
+npm run build
+npm run preview -- --host 127.0.0.1 --port 4193 --strictPort
+```
+
+In another terminal at the repository root, install the test dependency outside the project and write results to a fresh directory.
+
+```sh
+deps=$(mktemp -d)
+npm install --prefix "$deps" playwright-core@1.65.2
+"$deps/node_modules/.bin/playwright-core" install chromium
+out=$(mktemp -d)
+NODE_PATH="$deps/node_modules" node scripts/cold.cjs "$out"
+echo "$out"
+```
+
+The [runner](scripts/cold.cjs) launches a fresh Chromium process per trial, blocks service workers and disables the HTTP cache. It runs original/B, B/original, original/B. Opening `/?bench&cold=original` or `/?bench&cold=B` manually selects one overview but leaves cache management to you. The regular `/?bench` still runs the four-way comparison.
+
+The 18 December 2026 run used Chromium 159.0.8154.6, Apple M3 Metal via ANGLE, Cesium 1.147, a 1440 × 900 browser viewport at device scale 1 and a 1280 × 720 canvas. Camera heading 30°, pitch −75°, range 850 m, globe off. The local server ran without throttling. OS file caches were left intact.
+
+The timer starts before `fromUrl` and includes manifest loading. A 90 s timeout or error leaves `loadMs` empty. Each trial saves a frame trace, a screenshot and a network log. Inspect the five final frames for visible tiles and `tilesLoaded`, then compare coverage across screenshots. Loading completion alone cannot establish interactivity or texture sharpness.
+
+In the [summary](reports/cold/comparison.csv), memory is Cesium’s tileset estimate. Responses include repeat requests. Transfer totals use browser Resource Timing estimates. Five original entries reported zero bytes across the three trials. No CDP response reported a disk cache hit. Disabling the HTTP cache can amplify repeated transfer costs.
